@@ -1,4 +1,6 @@
 import { BOARD_SIZE, FLEET, Board, BattleshipAI } from './logic.js';
+import { shipSVG } from './ships.js';
+import { BoardEffects } from './effects.js';
 
 const AI_DELAY_MS = 500;
 
@@ -45,58 +47,85 @@ function buildBoard(el, isPlayer) {
       el.appendChild(cell);
     }
   }
+  // Transparent overlay layer for ship illustrations (sits above cell
+  // backgrounds, below hit/smoke effects via z-index).
+  const layer = document.createElement('div');
+  layer.className = 'ships-layer';
+  el.appendChild(layer);
+  // Canvas particle layer above the ships (fire, smoke, splash).
+  const fxLayer = document.createElement('div');
+  fxLayer.className = 'fx-layer';
+  const fxCanvas = document.createElement('canvas');
+  fxCanvas.className = 'fx-canvas';
+  fxLayer.appendChild(fxCanvas);
+  el.appendChild(fxLayer);
+  el._fx = new BoardEffects(fxCanvas, el);
+  // Cache cell elements — overlay layers are also children, so index math
+  // must only count .cell nodes.
+  el._cells = [...el.querySelectorAll('.cell')];
 }
 
 function cellEl(boardEl, row, col) {
-  return boardEl.children[row * BOARD_SIZE + col];
-}
-
-// CSS classes describing a ship cell's position along the hull:
-// orientation (ship-h / ship-v) and role (ship-bow / ship-mid / ship-stern).
-function shipPartClass(ship, row, col) {
-  const orient = ship.cells[0].row === ship.cells[1].row ? 'ship-h' : 'ship-v';
-  const idx = ship.cells.findIndex((c) => c.row === row && c.col === col);
-  const part =
-    idx === 0 ? 'ship-bow' : idx === ship.cells.length - 1 ? 'ship-stern' : 'ship-mid';
-  return `${orient} ${part}`;
+  return boardEl._cells[row * BOARD_SIZE + col];
 }
 
 // ---------- Rendering ----------
 
-function renderPlayerBoard() {
+// Shared shot-marker rendering for both boards. Ship visuals live in the
+// SVG overlay layer, so cells only carry miss/hit/sunk state.
+function renderBoardCells(boardEl, board) {
   for (let r = 0; r < BOARD_SIZE; r++) {
     for (let c = 0; c < BOARD_SIZE; c++) {
-      const el = cellEl(els.playerBoard, r, c);
-      const ship = playerBoard.shipAt(r, c);
-      el.className = 'cell' + (ship ? ` ship ${shipPartClass(ship, r, c)}` : '');
+      const el = cellEl(boardEl, r, c);
+      el.className = 'cell';
+      if (!board.hasFired(r, c)) continue;
+      const ship = board.shipAt(r, c);
       if (ship && ship.isHit(r, c)) {
         el.classList.add(ship.isSunk ? 'sunk' : 'hit');
-      } else if (ship && playerBoard.hasFired(r, c)) {
-        el.classList.add('miss');
-      }
-    }
-  }
-}
-
-function renderEnemyBoard() {
-  for (let r = 0; r < BOARD_SIZE; r++) {
-    for (let c = 0; c < BOARD_SIZE; c++) {
-      const el = cellEl(els.enemyBoard, r, c);
-      el.className = 'cell';
-      if (!enemyBoard.hasFired(r, c)) continue;
-      const ship = enemyBoard.shipAt(r, c);
-      if (ship && ship.isHit(r, c)) {
-        if (ship.isSunk) {
-          // Wreck is revealed — show the hull shape, charred.
-          el.className = `cell ship sunk ${shipPartClass(ship, r, c)}`;
-        } else {
-          el.classList.add('hit');
-        }
       } else {
         el.classList.add('miss');
       }
     }
   }
+}
+
+function renderPlayerBoard() {
+  renderBoardCells(els.playerBoard, playerBoard);
+}
+
+function renderEnemyBoard() {
+  renderBoardCells(els.enemyBoard, enemyBoard);
+}
+
+// Ship illustrations. Player board shows all ships; enemy board only reveals
+// wrecks of sunk ships (hits/misses never leak positions).
+function renderShips() {
+  renderShipLayer(els.playerBoard, playerBoard, false);
+  renderShipLayer(els.enemyBoard, enemyBoard, true);
+}
+
+function renderShipLayer(boardEl, board, enemyOnly) {
+  const layer = boardEl.querySelector('.ships-layer');
+  let html = '';
+  for (const ship of board.ships) {
+    if (enemyOnly && !ship.isSunk) continue;
+    const spec = FLEET.find((f) => f.name === ship.name);
+    const rows = ship.cells.map((c) => c.row);
+    const cols = ship.cells.map((c) => c.col);
+    const r0 = Math.min(...rows);
+    const c0 = Math.min(...cols);
+    const horizontal = ship.cells[0].row === ship.cells[1].row;
+    const len = horizontal ? Math.max(...cols) - c0 + 1 : Math.max(...rows) - r0 + 1;
+    const w = horizontal ? len * 10 : 10;
+    const h = horizontal ? 10 : len * 10;
+    const sunk = ship.isSunk ? 'sunk' : '';
+    const style = `left:${c0 * 10}%;top:${r0 * 10}%;width:${w}%;height:${h}%;`;
+    html += shipSVG(spec, horizontal, sunk, style);
+  }
+  layer.innerHTML = html;
+  // Keep fire/smoke emitters in sync with shot markers.
+  els.playerBoard._fx.sync();
+  els.enemyBoard._fx.sync();
 }
 
 function renderFleetList(el, board, { showNext = false } = {}) {
@@ -117,6 +146,7 @@ function renderFleetList(el, board, { showNext = false } = {}) {
 function renderAll() {
   renderPlayerBoard();
   renderEnemyBoard();
+  renderShips();
   renderFleetList(els.playerFleet, playerBoard, { showNext: phase === 'placement' });
   renderFleetList(els.enemyFleet, enemyBoard);
 }
@@ -189,7 +219,7 @@ function tryPlaceShip(row, col) {
   const ship = playerBoard.placeShip(spec.name, spec.size, row, col, horizontal);
   if (!ship) return; // invalid placement — ignore
   fleetQueue.shift();
-  renderPlayerBoard();
+  renderShips();
   renderFleetList(els.playerFleet, playerBoard, { showNext: true });
   updateSetupUI();
 }
@@ -217,6 +247,7 @@ function startBattle() {
   enemyBoard = new Board();
   enemyBoard.randomizeFleet();
   ai = new BattleshipAI();
+  els.enemyBoard._fx.reset();
   els.battleLog.innerHTML = '';
   els.gameOver.classList.add('hidden');
   log('Battle stations! Fire at will, Commander.');
@@ -258,7 +289,9 @@ function playerFire(row, col) {
   if (result.result === 'invalid' || result.result === 'repeat') return;
 
   describeShot('you', result);
+  els.enemyBoard._fx.impact(row, col, result.result);
   renderEnemyBoard();
+  renderShips();
   renderFleetList(els.enemyFleet, enemyBoard);
 
   if (enemyBoard.isFleetDestroyed()) {
@@ -290,7 +323,9 @@ function aiFire() {
   ai.recordShot(shot.row, shot.col, result.result, result.ship || null);
 
   describeShot('enemy', result);
+  els.playerBoard._fx.impact(shot.row, shot.col, result.result);
   renderPlayerBoard();
+  renderShips();
   renderFleetList(els.playerFleet, playerBoard);
 
   if (playerBoard.isFleetDestroyed()) {
@@ -313,6 +348,8 @@ function playAgain() {
   ai = new BattleshipAI();
   fleetQueue = [...FLEET];
   horizontal = true;
+  els.playerBoard._fx.reset();
+  els.enemyBoard._fx.reset();
   els.battleLog.innerHTML = '';
   els.gameOver.classList.add('hidden');
   setPhase('placement');
@@ -372,6 +409,25 @@ document.addEventListener('keydown', (e) => {
 });
 
 // ---------- Init ----------
+
+// Shared SVG gradients referenced by every ship illustration.
+const defs = document.createElement('div');
+defs.innerHTML = `
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="ship-hull" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7e93a8"/>
+      <stop offset="0.5" stop-color="#5b7086"/>
+      <stop offset="1" stop-color="#42566b"/>
+    </linearGradient>
+    <linearGradient id="ship-deck" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#9db2c6"/>
+      <stop offset="0.5" stop-color="#8499ae"/>
+      <stop offset="1" stop-color="#6b8095"/>
+    </linearGradient>
+  </defs>
+</svg>`;
+document.body.prepend(defs);
 
 buildBoard(els.playerBoard, true);
 buildBoard(els.enemyBoard, false);

@@ -24,4 +24,38 @@ Every bug found and fixed during development. Format: what / how found / root ca
 - **Fix:** Rewrote `describeShot` with a single clear branch per result type:
   "You sunk the enemy X!" / "Enemy sunk your X!".
 
+## BUG-003 — Ship SVGs never rendered during manual placement or after shots
+
+- **What:** After switching ships to SVG illustrations, manually placed ships
+  did not appear on the board, and sunk enemy ships never revealed their wreck
+  mid-game.
+- **How found:** Browser testing — a Battleship was sunk (4 `.sunk` cells)
+  but `#enemy-board .ships-layer` was empty.
+- **Root cause:** `renderShips()` was only called from `renderAll()`
+  (placement randomize/start/Play Again). `tryPlaceShip`, `playerFire`, and
+  `aiFire` called the per-board cell renderers directly and never refreshed
+  the SVG layer.
+- **Fix:** Added `renderShips()` calls in `tryPlaceShip`, `playerFire`, and
+  `aiFire`.
+
+## BUG-004 — Dead/broken emitter loop in effects.js `step()`
+
+- **What:** A leftover first loop in `step()` referenced `e.key` (never set)
+  and would have thrown `TypeError` on the first animation frame.
+- **How found:** Code review while writing `js/effects.js` — the spawning
+  logic was consolidated into a second loop with per-emitter timers
+  (`fAcc`/`sAcc`/`eAcc`) and the first loop was left behind.
+- **Root cause:** Drafting artifact — two iterations of the spawn logic.
+- **Fix:** Deleted the dead loop; the timer-based loop handles all spawning.
+
+## BUG-005 — Cell index math broke when overlay layers were added to `.board`
+
+- **What:** Adding `.ships-layer` / `.fx-layer` divs as children of `.board`
+  would have broken `cellEl()` which used `children[row*10+col]` (overlay
+  divs are not cells).
+- **How found:** Code review while integrating the FX canvas layer.
+- **Root cause:** `children` includes every element child, not just cells.
+- **Fix:** `buildBoard()` now caches `el._cells = [...el.querySelectorAll('.cell')]`
+  and `cellEl()` reads from that cache.
+
 _(Additional bugs found during manual browser testing will be appended here.)_
