@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Battleship</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app">
+    <header>
+      <h1>Battleship</h1>
+      <p class="subtitle">You vs. the AI fleet</p>
+    </header>
+
+    <section id="setup-bar" class="setup-bar">
+      <div class="setup-info">
+        <span id="placement-hint" class="hint">Place your fleet: click a cell to drop a ship. Press <kbd>R</kbd> or the Rotate button to change orientation.</span>
+      </div>
+      <div class="setup-buttons">
+        <button id="rotate-btn" class="btn">Rotate (R)</button>
+        <button id="randomize-btn" class="btn">Randomize</button>
+        <button id="reset-placement-btn" class="btn btn-ghost">Clear</button>
+        <button id="start-btn" class="btn btn-primary" disabled>Start Battle</button>
+      </div>
+    </section>
+
+    <main class="boards">
+      <section class="panel">
+        <h2>Your Fleet</h2>
+        <div id="player-board" class="board" aria-label="Your fleet board"></div>
+        <ul id="player-fleet" class="fleet-list"></ul>
+      </section>
+
+      <section class="panel">
+        <h2>Enemy Waters</h2>
+        <div id="enemy-board" class="board enemy" aria-label="Enemy waters board"></div>
+        <ul id="enemy-fleet" class="fleet-list"></ul>
+      </section>
+    </main>
+
+    <section class="status-bar">
+      <div id="turn-indicator" class="turn-indicator">Deploy your ships to begin.</div>
+      <ul id="battle-log" class="battle-log"></ul>
+    </section>
+
+    <div id="game-over" class="overlay hidden">
+      <div class="overlay-card">
+        <h2 id="game-over-title">Victory!</h2>
+        <p id="game-over-text"></p>
+        <button id="play-again-btn" class="btn btn-primary">Play Again</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="js/ui.js"></script>
+</body>
+</html>
