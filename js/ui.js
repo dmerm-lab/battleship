@@ -51,6 +51,16 @@ function cellEl(boardEl, row, col) {
   return boardEl.children[row * BOARD_SIZE + col];
 }
 
+// CSS classes describing a ship cell's position along the hull:
+// orientation (ship-h / ship-v) and role (ship-bow / ship-mid / ship-stern).
+function shipPartClass(ship, row, col) {
+  const orient = ship.cells[0].row === ship.cells[1].row ? 'ship-h' : 'ship-v';
+  const idx = ship.cells.findIndex((c) => c.row === row && c.col === col);
+  const part =
+    idx === 0 ? 'ship-bow' : idx === ship.cells.length - 1 ? 'ship-stern' : 'ship-mid';
+  return `${orient} ${part}`;
+}
+
 // ---------- Rendering ----------
 
 function renderPlayerBoard() {
@@ -58,7 +68,7 @@ function renderPlayerBoard() {
     for (let c = 0; c < BOARD_SIZE; c++) {
       const el = cellEl(els.playerBoard, r, c);
       const ship = playerBoard.shipAt(r, c);
-      el.className = 'cell' + (ship ? ' ship' : '');
+      el.className = 'cell' + (ship ? ` ship ${shipPartClass(ship, r, c)}` : '');
       if (ship && ship.isHit(r, c)) {
         el.classList.add(ship.isSunk ? 'sunk' : 'hit');
       } else if (ship && playerBoard.hasFired(r, c)) {
@@ -76,7 +86,12 @@ function renderEnemyBoard() {
       if (!enemyBoard.hasFired(r, c)) continue;
       const ship = enemyBoard.shipAt(r, c);
       if (ship && ship.isHit(r, c)) {
-        el.classList.add(ship.isSunk ? 'sunk' : 'hit');
+        if (ship.isSunk) {
+          // Wreck is revealed — show the hull shape, charred.
+          el.className = `cell ship sunk ${shipPartClass(ship, r, c)}`;
+        } else {
+          el.classList.add('hit');
+        }
       } else {
         el.classList.add('miss');
       }
