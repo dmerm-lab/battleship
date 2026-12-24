@@ -58,4 +58,27 @@ Every bug found and fixed during development. Format: what / how found / root ca
 - **Fix:** `buildBoard()` now caches `el._cells = [...el.querySelectorAll('.cell')]`
   and `cellEl()` reads from that cache.
 
+## BUG-006 — Hit effect read as dots in red boxes; replaced with continuous flame + plume
+
+- **What:** The first particle pass drew each flame as an independent soft
+  dot particle, so burning cells looked like separate orange dots sitting on
+  a solid red square background.
+- **How found:** User playtest feedback with screenshot.
+- **Root cause:** Flame was implemented as sparse `'flame'` sprite particles
+  plus a flat `#4a2018` cell background — no single coherent fire shape.
+- **Fix:** Complete redesign —
+  - Removed the red cell fill; hit cells now show a charcoal scorch blot
+    (layered radial-gradients, inset, faint deep-orange core glow) via CSS.
+  - Flames are now ONE continuous teardrop per burning cell: an animated
+    cubic-bezier path (wider at base, tapering to a point, ~1.3–1.5× cell
+    height) filled with a yellow-white → orange → deep-red → transparent
+    gradient, drawn with `globalCompositeOperation: 'lighter'` plus a soft
+    orange glow halo. Control points wobble on layered sines for organic
+    flicker.
+  - Smoke reworked into larger, softer, darker-tinted puffs spawned near the
+    flame tip that drift up/sideways, expand ~3× and fade — merging into a
+    continuous plume.
+  - Sunk ships smolder: shorter/dimmer flame, bigger darker smoke plume.
+  - `prefers-reduced-motion` draws a static flame + smoke frame instead.
+
 _(Additional bugs found during manual browser testing will be appended here.)_

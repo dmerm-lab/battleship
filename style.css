@@ -178,15 +178,36 @@ kbd {
   opacity: 0.55;
 }
 
-/* HIT: scorched cell — the canvas draws the actual flames/smoke on top. */
+/* HIT: darkened water + a charcoal scorch blot with a faint ember glow.
+   The blot is inset so it never fills the cell edge to edge. The canvas
+   layer above draws the actual flame and smoke. */
 .cell.hit {
-  background: #4a2018;
+  background: #1d2f45;
   animation: hit-pop 0.3s ease;
+}
+.cell.hit::before {
+  content: "";
+  position: absolute;
+  inset: 14%;
+  background:
+    radial-gradient(circle at 50% 52%, rgba(255, 96, 18, 0.30) 0%, rgba(255, 96, 18, 0.10) 38%, transparent 62%),
+    radial-gradient(circle at 44% 48%, rgba(8, 8, 10, 0.92) 0%, rgba(8, 8, 10, 0.6) 52%, transparent 78%),
+    radial-gradient(circle at 60% 60%, rgba(6, 6, 8, 0.85) 0 34%, rgba(6, 6, 8, 0.4) 60%, transparent 80%);
+  pointer-events: none;
 }
 
 /* SUNK: darker charred cell — canvas draws heavy smoke + dim flames. */
 .cell.sunk {
-  background: #2b140b;
+  background: #171310;
+}
+.cell.sunk::before {
+  content: "";
+  position: absolute;
+  inset: 10%;
+  background:
+    radial-gradient(circle at 48% 50%, rgba(255, 80, 10, 0.16) 0%, transparent 55%),
+    radial-gradient(circle at 52% 55%, rgba(5, 5, 6, 0.95) 0%, rgba(5, 5, 6, 0.7) 60%, transparent 85%);
+  pointer-events: none;
 }
 
 @keyframes hit-pop {

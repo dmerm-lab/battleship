@@ -1,12 +1,15 @@
-// Canvas particle effects for hit/miss cells: explosion flash, sparks,
-// flickering flames, rising smoke, splash rings. One instance per board.
-// All positions are in CSS pixels relative to the grid area (canvas covers
-// exactly the 10x10 cells, so cell = width/10).
+// Canvas particle effects for hit/miss cells.
+// - Impact: expanding flash + ember sparks
+// - Fire: ONE continuous teardrop flame per burning cell, drawn as an
+//   animated bezier path with additive blending (no dot particles)
+// - Smoke: large soft puffs that merge into a drifting plume
+// - Miss: expanding ripple ring + droplets
+// One instance per board; canvas covers exactly the 10x10 grid.
 
-const PARTICLE_CAP = 420;
+const PARTICLE_CAP = 380;
 const DPR_CAP = 2;
 
-function el(tag, w, h) {
+function el(w, h) {
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
@@ -24,39 +27,33 @@ function radial(g, x, y, r, stops) {
 function makeSprites() {
   const S = 64;
 
-  // Smoke: several offset soft blobs for an irregular puff edge.
-  const smoke = el('canvas', S, S);
-  {
-    const g = smoke.getContext('2d');
+  function smokeSprite(r, gg, bb) {
+    const c = el(S, S);
+    const g = c.getContext('2d');
     const blobs = [
       [32, 32, 24, 0.5], [44, 24, 17, 0.4], [20, 40, 18, 0.42], [38, 44, 14, 0.35],
     ];
-    for (const [x, y, r, a] of blobs) {
-      g.fillStyle = radial(g, x, y, r, [
-        [0, `rgba(110,114,120,${a})`], [0.7, `rgba(110,114,120,${a * 0.5})`], [1, 'rgba(110,114,120,0)'],
+    for (const [x, y, rad, a] of blobs) {
+      g.fillStyle = radial(g, x, y, rad, [
+        [0, `rgba(${r},${gg},${bb},${a})`], [0.7, `rgba(${r},${gg},${bb},${a * 0.5})`], [1, `rgba(${r},${gg},${bb},0)`],
       ]);
-      g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.arc(x, y, rad, 0, Math.PI * 2); g.fill();
     }
+    return c;
   }
 
-  // Flame: teardrop-ish radial gradient, stretched vertically when drawn.
-  const flame = el('canvas', S, S);
+  // Soft orange glow halo drawn behind each flame.
+  const glow = el(S, S);
   {
-    const g = flame.getContext('2d');
-    g.fillStyle = radial(g, 32, 40, 30, [
-      [0, '#fff8c9'], [0.22, '#ffd23e'], [0.5, '#ff8a1e'],
-      [0.78, 'rgba(214,58,0,0.85)'], [1, 'rgba(110,10,0,0)'],
+    const g = glow.getContext('2d');
+    g.fillStyle = radial(g, 32, 32, 30, [
+      [0, 'rgba(255,140,40,0.55)'], [0.5, 'rgba(230,80,10,0.22)'], [1, 'rgba(200,40,0,0)'],
     ]);
-    g.beginPath(); g.ellipse(32, 36, 22, 30, 0, 0, Math.PI * 2); g.fill();
-    // darker outer lick for irregular silhouette
-    g.fillStyle = radial(g, 30, 44, 18, [
-      [0, 'rgba(140,20,0,0.7)'], [1, 'rgba(140,20,0,0)'],
-    ]);
-    g.beginPath(); g.ellipse(30, 44, 16, 20, 0, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.arc(32, 32, 30, 0, Math.PI * 2); g.fill();
   }
 
   // Spark: tiny hot dot.
-  const spark = el('canvas', 32, 32);
+  const spark = el(32, 32);
   {
     const g = spark.getContext('2d');
     g.fillStyle = radial(g, 16, 16, 15, [
@@ -67,7 +64,7 @@ function makeSprites() {
   }
 
   // Flash: big soft white-orange burst for impacts.
-  const flash = el('canvas', 128, 128);
+  const flash = el(128, 128);
   {
     const g = flash.getContext('2d');
     g.fillStyle = radial(g, 64, 64, 62, [
@@ -77,7 +74,11 @@ function makeSprites() {
     g.beginPath(); g.arc(64, 64, 62, 0, Math.PI * 2); g.fill();
   }
 
-  return { smoke, flame, spark, flash };
+  return {
+    smoke: smokeSprite(112, 116, 122),   // lit gray
+    smokeDark: smokeSprite(64, 66, 74),  // charred plume for sunk ships
+    glow, spark, flash,
+  };
 }
 
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -89,10 +90,11 @@ export class BoardEffects {
     this.board = boardEl;
     this.ctx = canvas.getContext('2d');
     this.particles = [];
-    this.emitters = new Map(); // "r,c" -> { type: 'fire'|'smolder', acc }
+    this.emitters = new Map(); // "r,c" -> { type, phase, r, c, acc timers }
     this.raf = null;
     this.last = 0;
     this.cell = 30;
+    this.time = 0;
     this.sprites = makeSprites();
     this.reduced = false;
 
@@ -140,11 +142,11 @@ export class BoardEffects {
     }
     this.spawnFlash(x, y);
     this.spawnSparks(x, y, result === 'sunk' ? 14 : 8);
-    if (result === 'sunk') {
-      // Extra soot burst so the sinking reads immediately.
-      for (let i = 0; i < 6; i++) this.spawnSmoke(x + rand(-8, 8), y + rand(-6, 6), true);
-    }
-    this.emitters.set(key(row, col), { type: result === 'sunk' ? 'smolder' : 'fire', acc: 0 });
+    this.emitters.set(key(row, col), {
+      type: result === 'sunk' ? 'smolder' : 'fire',
+      phase: rand(0, Math.PI * 2), r: row, c: col,
+      sAcc: 0, fAcc: 0, eAcc: 0,
+    });
     if (this.reduced) this.drawStatic();
   }
 
@@ -163,7 +165,10 @@ export class BoardEffects {
       else if (want.get(k) !== e.type) e.type = want.get(k);
     }
     for (const [k, type] of want) {
-      if (!this.emitters.has(k)) this.emitters.set(k, { type, acc: 0 });
+      if (!this.emitters.has(k)) {
+        const [r, c] = k.split(',').map(Number);
+        this.emitters.set(k, { type, phase: rand(0, Math.PI * 2), r, c, sAcc: 0, fAcc: 0, eAcc: 0 });
+      }
     }
     if (this.reduced) this.drawStatic();
     else this.ensureLoop();
@@ -186,7 +191,6 @@ export class BoardEffects {
 
   push(p) {
     if (this.particles.length >= PARTICLE_CAP) {
-      // Drop the oldest smoke first to protect flashes/sparks.
       const i = this.particles.findIndex((q) => q.kind === 'smoke');
       this.particles.splice(i === -1 ? 0 : i, 1);
     }
@@ -213,27 +217,14 @@ export class BoardEffects {
     }
   }
 
-  spawnFlame(x, y, smolder) {
-    this.push({
-      kind: 'flame',
-      x: x + rand(-0.3, 0.3) * this.cell,
-      y: y + rand(0.02, 0.42) * this.cell,
-      vx: rand(-8, 8), vy: rand(-70, -38),
-      t: 0, life: rand(0.4, 0.65),
-      size: this.cell * rand(0.5, 0.68) * (smolder ? 0.65 : 1),
-      phase: rand(0, 6.28), dim: smolder ? 0.5 : 1,
-    });
-  }
-
-  spawnSmoke(x, y, big = false) {
-    const smolder = big; // sunk smoke is bigger/darker
+  spawnSmoke(x, y, smolder) {
     this.push({
       kind: 'smoke',
-      x: x + rand(-4, 4), y: y + rand(-4, 2),
-      vx: rand(10, 30), vy: rand(-46, -26),
-      t: 0, life: rand(2.4, 3.6),
-      size: this.cell * rand(0.34, 0.48) * (smolder ? 1.5 : 1),
-      grow: rand(1.6, 2.3), dark: smolder ? 1.25 : 1,
+      x: x + rand(-5, 5), y: y - rand(0, 8),
+      vx: rand(14, 38), vy: rand(-52, -30),
+      t: 0, life: rand(2.8, 4.4),
+      size: this.cell * rand(0.55, 0.8) * (smolder ? 1.45 : 1),
+      grow: rand(2.0, 2.8), dark: smolder,
     });
   }
 
@@ -262,6 +253,65 @@ export class BoardEffects {
     }
   }
 
+  // ---------- flame ----------
+
+  // One continuous teardrop flame. Control points wobble with layered sines
+  // so the silhouette flickers organically. Additive blend makes it glow.
+  drawFlame(cx, baseY, h, w, t, phase, alpha) {
+    const ctx = this.ctx;
+    const sway = Math.sin(t * 6.1 + phase) * w * 0.22 + Math.sin(t * 9.7 + phase * 1.7) * w * 0.1;
+    const sway2 = Math.sin(t * 7.9 + phase * 0.6) * w * 0.28 + Math.sin(t * 12.3 + phase) * w * 0.08;
+    const tipX = cx + sway * 1.7;
+    const flick = 0.82 + 0.12 * Math.sin(t * 11 + phase * 2.3) + 0.08 * Math.sin(t * 23 + phase);
+
+    const grad = ctx.createLinearGradient(0, baseY, 0, baseY - h);
+    grad.addColorStop(0, 'rgba(255,248,205,0.95)');
+    grad.addColorStop(0.28, 'rgba(255,205,70,0.9)');
+    grad.addColorStop(0.62, 'rgba(255,110,20,0.75)');
+    grad.addColorStop(0.88, 'rgba(205,35,0,0.35)');
+    grad.addColorStop(1, 'rgba(160,20,0,0)');
+
+    ctx.globalAlpha = Math.max(0, alpha * flick);
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(cx - w * 0.30, baseY);
+    ctx.bezierCurveTo(
+      cx - w * 0.52 + sway, baseY - h * 0.28,
+      cx - w * 0.40 + sway2, baseY - h * 0.62,
+      tipX, baseY - h
+    );
+    ctx.bezierCurveTo(
+      cx + w * 0.40 + sway2, baseY - h * 0.62,
+      cx + w * 0.52 + sway, baseY - h * 0.28,
+      cx + w * 0.30, baseY
+    );
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Flame + its soft outer glow for one emitter.
+  drawEmitterFlame(e) {
+    const { ctx } = this;
+    const p = this.center(e.r, e.c);
+    const smolder = e.type === 'smolder';
+    const cell = this.cell;
+    const baseY = p.y + cell * 0.30;
+    const h = cell * (smolder ? 0.8 : 1.45) * (0.92 + 0.12 * Math.sin(this.time * 2.4 + e.phase));
+    const w = cell * (smolder ? 0.38 : 0.5);
+
+    ctx.globalCompositeOperation = 'lighter';
+
+    // Outer glow halo lighting the water around the flame.
+    const glowR = cell * (smolder ? 0.75 : 1.0);
+    ctx.globalAlpha = smolder ? 0.13 : 0.2;
+    ctx.drawImage(this.sprites.glow, p.x - glowR, baseY - glowR * 0.75, glowR * 2, glowR * 1.5);
+
+    this.drawFlame(p.x, baseY, h, w, this.time, e.phase, smolder ? 0.55 : 0.9);
+
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+  }
+
   // ---------- loop ----------
 
   ensureLoop() {
@@ -273,6 +323,7 @@ export class BoardEffects {
   tick(t) {
     const dt = Math.min((t - this.last) / 1000, 0.05);
     this.last = t;
+    this.time += dt;
     this.step(dt);
     this.render();
     if (this.particles.length || this.emitters.size) {
@@ -284,19 +335,16 @@ export class BoardEffects {
   }
 
   step(dt) {
-    // Spawn flame/smoke/ember particles on per-emitter timers.
+    // Smoke/ember spawn timers per burning cell. Flames are drawn
+    // procedurally each frame, so no flame particles are spawned.
     for (const [k, e] of this.emitters) {
-      const [r, c] = k.split(',').map(Number);
-      const p = this.center(r, c);
+      const p = this.center(e.r, e.c);
       const smolder = e.type === 'smolder';
-      e.sAcc = (e.sAcc || 0) + dt;
-      e.fAcc = (e.fAcc || 0) + dt;
-      e.eAcc = (e.eAcc || 0) + dt;
-      const smokeEvery = smolder ? 0.16 : 0.3;
-      const flameEvery = smolder ? 0.14 : 0.085;
-      if (e.sAcc >= smokeEvery) { e.sAcc = 0; this.spawnSmoke(p.x, p.y, smolder); }
-      if (e.fAcc >= flameEvery) { e.fAcc = 0; this.spawnFlame(p.x, p.y, smolder); }
-      if (smolder && e.eAcc >= 0.55) { e.eAcc = 0; this.spawnEmberDrift(p.x, p.y); }
+      e.sAcc += dt;
+      e.eAcc += dt;
+      const smokeEvery = smolder ? 0.18 : 0.32;
+      if (e.sAcc >= smokeEvery) { e.sAcc = 0; this.spawnSmoke(p.x, p.y - this.cell * 0.45, smolder); }
+      if (smolder && e.eAcc >= 0.6) { e.eAcc = 0; this.spawnEmberDrift(p.x, p.y); }
     }
 
     const g = 150;
@@ -305,11 +353,6 @@ export class BoardEffects {
       p.t += dt;
       if (p.t >= p.life) { this.particles.splice(i, 1); continue; }
       switch (p.kind) {
-        case 'flame':
-          p.x += (p.vx + Math.sin(p.t * 9 + p.phase) * 14) * dt;
-          p.y += p.vy * dt;
-          p.vy *= 1 - 0.6 * dt;
-          break;
         case 'smoke':
           p.x += p.vx * dt;
           p.y += p.vy * dt;
@@ -336,17 +379,18 @@ export class BoardEffects {
     const { ctx } = this;
     this.clear();
 
-    // Smoke under everything else.
+    // Smoke plume first (under flames).
     for (const p of this.particles) {
       if (p.kind !== 'smoke') continue;
       const lt = p.t / p.life;
-      const alpha = 0.5 * (1 - Math.max(0, (lt - 0.12) / 0.88)) * (p.dark > 1 ? 0.85 : 1);
+      const alpha = 0.46 * (1 - Math.max(0, (lt - 0.08) / 0.92)) * (p.dark ? 0.95 : 1);
       const s = p.size * (1 + p.grow * lt);
       ctx.globalAlpha = Math.max(0, alpha);
-      ctx.drawImage(this.sprites.smoke, p.x - s / 2, p.y - s / 2, s, s);
+      ctx.drawImage(p.dark ? this.sprites.smokeDark : this.sprites.smoke, p.x - s / 2, p.y - s / 2, s, s);
     }
+    ctx.globalAlpha = 1;
 
-    // Rings and drops (miss).
+    // Miss effects: ripple ring + droplets.
     for (const p of this.particles) {
       const lt = p.t / p.life;
       if (p.kind === 'ring') {
@@ -366,17 +410,16 @@ export class BoardEffects {
         ctx.fill();
       }
     }
+    ctx.globalAlpha = 1;
 
-    // Flames, sparks, flashes — additive for glow.
+    // Flames (additive glow).
     ctx.globalCompositeOperation = 'lighter';
+    for (const e of this.emitters.values()) this.drawEmitterFlame(e);
+
+    // Sparks and impact flashes.
     for (const p of this.particles) {
       const lt = p.t / p.life;
-      if (p.kind === 'flame') {
-        const flicker = 0.78 + 0.16 * Math.sin(p.t * 31 + p.phase) + 0.1 * Math.sin(p.t * 57 + p.phase * 2.7);
-        const s = p.size * (1 - 0.65 * lt);
-        ctx.globalAlpha = Math.max(0, (1 - lt) * flicker * p.dim);
-        ctx.drawImage(this.sprites.flame, p.x - s / 2, p.y - s * 0.95, s, s * 1.9);
-      } else if (p.kind === 'spark') {
+      if (p.kind === 'spark') {
         const flicker = 0.7 + 0.3 * Math.sin(p.t * 40 + p.phase);
         ctx.globalAlpha = Math.max(0, (1 - lt) * flicker);
         const s = p.size * 2.4;
@@ -397,20 +440,24 @@ export class BoardEffects {
   drawStatic() {
     this.clear();
     const { ctx } = this;
-    for (const [k, e] of this.emitters) {
-      const [r, c] = k.split(',').map(Number);
-      const p = this.center(r, c);
+    for (const e of this.emitters.values()) {
+      const p = this.center(e.r, e.c);
       const smolder = e.type === 'smolder';
-      const fs = this.cell * (smolder ? 0.55 : 0.8);
-      ctx.globalAlpha = smolder ? 0.5 : 0.8;
-      ctx.drawImage(this.sprites.flame, p.x - fs / 2, p.y - fs * 0.6, fs, fs * 1.7);
-      for (let i = 0; i < (smolder ? 3 : 2); i++) {
-        const s = this.cell * (0.5 + i * 0.18) * (smolder ? 1.3 : 1);
-        ctx.globalAlpha = 0.3 - i * 0.07;
+      // Static teardrop flame.
+      ctx.globalCompositeOperation = 'lighter';
+      const glowR = this.cell * (smolder ? 0.75 : 1.0);
+      ctx.globalAlpha = smolder ? 0.13 : 0.2;
+      ctx.drawImage(this.sprites.glow, p.x - glowR, p.y - glowR * 0.4, glowR * 2, glowR * 1.5);
+      this.drawFlame(p.x, p.y + this.cell * 0.3, this.cell * (smolder ? 0.7 : 1.2), this.cell * 0.42, 1.2, e.phase, smolder ? 0.5 : 0.85);
+      ctx.globalCompositeOperation = 'source-over';
+      // Static smoke puffs.
+      for (let i = 0; i < (smolder ? 4 : 3); i++) {
+        const s = this.cell * (0.7 + i * 0.35) * (smolder ? 1.3 : 1);
+        ctx.globalAlpha = 0.32 - i * 0.06;
         ctx.drawImage(
-          this.sprites.smoke,
-          p.x - s / 2 + i * this.cell * 0.14,
-          p.y - s * 0.8 - i * this.cell * 0.28,
+          smolder ? this.sprites.smokeDark : this.sprites.smoke,
+          p.x - s / 2 + i * this.cell * 0.12,
+          p.y - this.cell * 0.7 - i * this.cell * 0.5,
           s, s
         );
       }
