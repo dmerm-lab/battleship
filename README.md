@@ -2,7 +2,7 @@
 
 A polished browser Battleship game against an AI opponent. Plain HTML/CSS/JavaScript — no build step, no dependencies.
 
-**Live demo:** _added after deployment_
+**Live demo:** https://dmerm-lab.github.io/battleship/
 
 ## How to play
 
