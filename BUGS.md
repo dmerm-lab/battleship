@@ -81,4 +81,14 @@ Every bug found and fixed during development. Format: what / how found / root ca
   - Sunk ships smolder: shorter/dimmer flame, bigger darker smoke plume.
   - `prefers-reduced-motion` draws a static flame + smoke frame instead.
 
+## BUG-007 — CI failed after adding jsdom-dependent UI tests
+
+- **What:** The GitHub Actions `test` workflow failed on the push that added
+  `test/ui.test.js` (jsdom devDependency).
+- **How found:** `gh run list` showed the workflow run failed ~11s in.
+- **Root cause:** The workflow ran `node --test` without `npm ci`, so jsdom
+  wasn't installed on the runner (local dev had it via `npm i -D`).
+- **Fix:** Added `npm ci` step (with `cache: npm`) before `node --test`.
+  Verified: subsequent run succeeded.
+
 _(Additional bugs found during manual browser testing will be appended here.)_
