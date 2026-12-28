@@ -220,6 +220,13 @@ kbd {
   .cell.hit { animation: none; }
 }
 
+/* Keyboard cursor: only visible when its board has focus */
+.cell.cursor { box-shadow: inset 0 0 0 2px var(--accent); }
+.board.kb-focus { outline: none; }
+.board.kb-focus:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.board:not(.kb-focus) .cell.cursor { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05); }
+.board:focus { outline: none; }
+
 /* Cells that can still be targeted during player's turn get a subtle cue */
 .phase-player .board.enemy .cell:not(.miss):not(.hit):not(.sunk) { cursor: crosshair; }
 .phase-player .board.enemy .cell:not(.miss):not(.hit):not(.sunk):hover { background: #2e7d4f; }

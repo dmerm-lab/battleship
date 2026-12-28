@@ -9,6 +9,10 @@ A polished browser Battleship game against an AI opponent. Plain HTML/CSS/JavaSc
 1. **Deploy your fleet** — click cells on *Your Fleet* to place ships in order:
    Carrier (5), Battleship (4), Cruiser (3), Submarine (3), Destroyer (2).
    - Press **R** or the **Rotate** button to switch between horizontal and vertical.
+   - **Drag** from a cell to a neighboring cell to place a ship in the drag
+     direction (great on touch screens); tap still works.
+   - **Keyboard**: Tab to a board, arrow keys move a cursor, Enter/Space
+     places a ship or fires.
    - **Randomize** places the whole fleet for you. **Clear** wipes it.
    - Ships can't overlap, leave the board, or be diagonal.
 2. Press **Start Battle**.
@@ -53,8 +57,9 @@ npm test        # or: node --test
 ```
 
 Tests cover: ship placement validation, hit/miss/sunk detection, win
-detection, random fleet generation, and all three AI opponents
-(never-repeat shots, targeting behavior, Hard beating Easy on average).
+detection, random fleet generation, all three AI opponents
+(never-repeat shots, targeting behavior, Hard beating Easy on average),
+and UI smoke tests (jsdom) covering placement, turns, and click guards.
 
 CI runs the same suite on every push via GitHub Actions
 (`.github/workflows/test.yml`).

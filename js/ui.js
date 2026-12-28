@@ -59,6 +59,9 @@ let stats = { pShots: 0, pHits: 0, eShots: 0, eHits: 0 };
 let fleetQueue = [...FLEET]; // ships still to place, in order
 let horizontal = true;
 let aiTimer = null;
+let drag = null; // {r, c, moved} while drag-placing on player board
+let suppressPlacementClick = false;
+const cursors = { player: { r: 4, c: 4 }, enemy: { r: 4, c: 4 } };
 
 // ---------- Board construction ----------
 
@@ -419,9 +422,42 @@ function playAgain() {
 // ---------- Events ----------
 
 els.playerBoard.addEventListener('click', (e) => {
+  if (suppressPlacementClick) { suppressPlacementClick = false; return; }
   const cell = e.target.closest('.cell');
   if (!cell || phase !== 'placement') return;
   tryPlaceShip(Number(cell.dataset.row), Number(cell.dataset.col));
+});
+
+// Drag-to-place: press on a cell, drag to set orientation, release to drop.
+// Tap still places via the click handler.
+els.playerBoard.addEventListener('pointerdown', (e) => {
+  if (phase !== 'placement' || playerBoard.isFleetComplete()) return;
+  const cell = e.target.closest('.cell');
+  if (!cell) return;
+  drag = { r: Number(cell.dataset.row), c: Number(cell.dataset.col), moved: false };
+});
+els.playerBoard.addEventListener('pointerover', (e) => {
+  if (!drag || phase !== 'placement') return;
+  const cell = e.target.closest('.cell');
+  if (!cell) return;
+  const r = Number(cell.dataset.row);
+  const c = Number(cell.dataset.col);
+  if (r !== drag.r || c !== drag.c) {
+    drag.moved = true;
+    horizontal = Math.abs(c - drag.c) >= Math.abs(r - drag.r);
+    showPreview(drag.r, drag.c);
+    updateSetupUI();
+  }
+});
+document.addEventListener('pointerup', () => {
+  if (!drag) return;
+  const d = drag;
+  drag = null;
+  if (d.moved && phase === 'placement' && !playerBoard.isFleetComplete()) {
+    suppressPlacementClick = true;
+    tryPlaceShip(d.r, d.c);
+    clearPreview();
+  }
 });
 
 els.playerBoard.addEventListener('mouseover', (e) => {
@@ -475,6 +511,46 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
+// Keyboard grid navigation: Tab to a board, arrows move a cursor,
+// Enter/Space activates the cell (place ship / fire).
+function updateCursor(which) {
+  const pos = cursors[which];
+  for (const el of [els.playerBoard, els.enemyBoard]) {
+    el.querySelectorAll('.cell.cursor').forEach((c) => c.classList.remove('cursor'));
+  }
+  const boardEl = which === 'player' ? els.playerBoard : els.enemyBoard;
+  cellEl(boardEl, pos.r, pos.c).classList.add('cursor');
+}
+
+function boardKeydown(which, e) {
+  const pos = cursors[which];
+  const moves = {
+    ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1],
+  };
+  if (moves[e.key]) {
+    e.preventDefault();
+    pos.r = Math.min(BOARD_SIZE - 1, Math.max(0, pos.r + moves[e.key][0]));
+    pos.c = Math.min(BOARD_SIZE - 1, Math.max(0, pos.c + moves[e.key][1]));
+    updateCursor(which);
+    return;
+  }
+  if (e.key === 'Enter' || e.key === ' ') {
+    e.preventDefault();
+    if (which === 'player' && phase === 'placement') {
+      tryPlaceShip(pos.r, pos.c);
+    } else if (which === 'enemy' && phase === 'player') {
+      playerFire(pos.r, pos.c);
+    }
+  }
+}
+
+for (const [which, el] of [['player', els.playerBoard], ['enemy', els.enemyBoard]]) {
+  el.tabIndex = 0;
+  el.addEventListener('keydown', (e) => boardKeydown(which, e));
+  el.addEventListener('focus', () => el.classList.add('kb-focus'));
+  el.addEventListener('blur', () => el.classList.remove('kb-focus'));
+}
+
 // ---------- Init ----------
 
 // Shared SVG gradients referenced by every ship illustration.
@@ -498,6 +574,8 @@ document.body.prepend(defs);
 
 buildBoard(els.playerBoard, true);
 buildBoard(els.enemyBoard, false);
+updateCursor('player');
+updateCursor('enemy');
 setPhase('placement');
 renderAll();
 updateSetupUI();

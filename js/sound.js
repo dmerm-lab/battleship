@@ -83,24 +83,26 @@ export class SoundFX {
     if (!this.enabled) return;
     this.ensure();
     if (!this.ctx) return;
-    const t = this.ctx.currentTime;
-    void t;
+    // Slight random detune so repeated sounds don't sound mechanical.
+    const detune = () => 0.94 + Math.random() * 0.12;
 
     if (result === 'miss') {
-      // Splash: band-passed noise sweeping down + a soft plip.
-      this.noise({ dur: 0.38, type: 'bandpass', freq: 1400, freqEnd: 350, q: 1.4, gain: 0.32 });
-      this.tone({ freq: 500, freqEnd: 180, dur: 0.18, type: 'sine', gain: 0.08 });
+      // Splash: band-passed noise sweeping down + a soft plip + tiny bubble.
+      this.noise({ dur: 0.38, type: 'bandpass', freq: 1400 * detune(), freqEnd: 350, q: 1.4, gain: 0.32 });
+      this.tone({ freq: 500 * detune(), freqEnd: 180, dur: 0.18, type: 'sine', gain: 0.08 });
+      this.tone({ freq: 900 * detune(), freqEnd: 1400, dur: 0.1, type: 'sine', gain: 0.04 });
     } else if (result === 'hit') {
-      // Explosion: lowpassed noise burst + sub thump.
-      this.noise({ dur: 0.45, type: 'lowpass', freq: 900, freqEnd: 120, gain: 0.5 });
+      // Explosion: lowpassed noise burst + crack + sub thump.
+      this.noise({ dur: 0.45, type: 'lowpass', freq: 900 * detune(), freqEnd: 120, gain: 0.5 });
       this.noise({ dur: 0.2, type: 'highpass', freq: 1800, gain: 0.18 });
-      this.tone({ freq: 130, freqEnd: 38, dur: 0.4, type: 'sine', gain: 0.45 });
+      this.tone({ freq: 130 * detune(), freqEnd: 38, dur: 0.4, type: 'sine', gain: 0.45 });
+      this.tone({ freq: 260 * detune(), freqEnd: 90, dur: 0.25, type: 'triangle', gain: 0.12 });
     } else if (result === 'sunk') {
       // Sinking: longer, deeper blast + rumble tail.
-      this.noise({ dur: 0.9, type: 'lowpass', freq: 700, freqEnd: 60, gain: 0.6 });
+      this.noise({ dur: 0.9, type: 'lowpass', freq: 700 * detune(), freqEnd: 60, gain: 0.6 });
       this.noise({ dur: 0.5, type: 'bandpass', freq: 300, freqEnd: 80, q: 0.8, gain: 0.3 });
-      this.tone({ freq: 95, freqEnd: 28, dur: 0.85, type: 'sine', gain: 0.55 });
-      this.tone({ freq: 55, freqEnd: 24, dur: 1.1, type: 'triangle', gain: 0.25 });
+      this.tone({ freq: 95 * detune(), freqEnd: 28, dur: 0.85, type: 'sine', gain: 0.55 });
+      this.tone({ freq: 55 * detune(), freqEnd: 24, dur: 1.1, type: 'triangle', gain: 0.25 });
     }
   }
 }
