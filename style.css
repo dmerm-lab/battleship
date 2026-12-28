@@ -302,6 +302,10 @@ kbd {
 }
 .overlay-card h2 { font-size: 1.8rem; margin-bottom: 0.5rem; }
 .overlay-card p { color: var(--muted); margin-bottom: 1.25rem; }
+.game-over-stats { font-size: 0.85rem; color: var(--accent) !important; }
+
+.diff-label { font-size: 0.85rem; color: var(--muted); }
+select.btn { cursor: pointer; }
 
 /* ---------- Mobile ---------- */
 @media (max-width: 560px) {

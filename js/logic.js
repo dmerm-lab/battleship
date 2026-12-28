@@ -166,6 +166,9 @@ export class BattleshipAI {
   constructor(rng = Math.random) {
     this.rng = rng;
     this.fired = new Set();
+    this.misses = new Set(); // fired cells that were misses (block placements)
+    this.sunkNames = new Set(); // names of ships already sunk
+    this.sunkCells = new Set(); // cells occupied by sunk ships (block placements)
     this.pending = new Map(); // ship.id -> [{row,col}] unresolved hits
     this.targets = []; // prioritized candidate cells
   }
@@ -253,6 +256,7 @@ export class BattleshipAI {
   // `ship` is the Ship object (or null on miss); pass result from Board.receiveShot.
   recordShot(row, col, result, ship = null) {
     this.fired.add(this.key(row, col));
+    if (result === 'miss') this.misses.add(this.key(row, col));
 
     if (result === 'hit' || result === 'sunk') {
       const id = ship ? ship.id : `unknown-${row},${col}`;
@@ -261,7 +265,97 @@ export class BattleshipAI {
     }
     if (result === 'sunk' && ship) {
       this.pending.delete(ship.id);
+      this.sunkNames.add(ship.name);
+      for (const c of ship.cells) this.sunkCells.add(this.key(c.row, c.col));
     }
     this._rebuildTargets();
+  }
+}
+
+// Easy: pure random shots, never repeats.
+export class RandomAI {
+  constructor(rng = Math.random) {
+    this.rng = rng;
+    this.fired = new Set();
+  }
+
+  nextShot() {
+    const open = [];
+    for (let r = 0; r < BOARD_SIZE; r++) {
+      for (let c = 0; c < BOARD_SIZE; c++) {
+        if (!this.fired.has(`${r},${c}`)) open.push({ row: r, col: c });
+      }
+    }
+    if (!open.length) return null;
+    return open[Math.floor(this.rng() * open.length)];
+  }
+
+  recordShot(row, col) {
+    this.fired.add(`${row},${col}`);
+  }
+}
+
+// Hard: hunt/target like BattleshipAI, but the hunt phase uses a
+// probability-density map — each unfired cell is scored by how many legal
+// placements of the remaining fleet could cover it.
+export class ProbabilityAI extends BattleshipAI {
+  // A placement is legal for probability purposes if it stays on the board
+  // and covers no known miss and no cell of an already-sunk ship. Fired hit
+  // cells are fine — they're part of a live ship.
+  _placementOK(cells) {
+    return cells.every((c) => {
+      if (c.row < 0 || c.row >= BOARD_SIZE || c.col < 0 || c.col >= BOARD_SIZE) return false;
+      const k = this.key(c.row, c.col);
+      return !this.misses.has(k) && !this.sunkCells.has(k);
+    });
+  }
+
+  _remainingSizes() {
+    return FLEET.filter((s) => !this.sunkNames.has(s.name)).map((s) => s.size);
+  }
+
+  nextShot() {
+    // Target mode first (inherited queue).
+    while (this.targets.length > 0) {
+      const t = this.targets.shift();
+      if (!this._isFired(t.row, t.col)) return t;
+    }
+
+    const sizes = this._remainingSizes();
+    if (!sizes.length) return null;
+
+    const scores = new Map(); // "r,c" -> count
+    for (const size of sizes) {
+      for (const horizontal of [true, false]) {
+        for (let r = 0; r < BOARD_SIZE; r++) {
+          for (let c = 0; c < BOARD_SIZE; c++) {
+            const cells = [];
+            for (let i = 0; i < size; i++) {
+              cells.push({ row: r + (horizontal ? 0 : i), col: c + (horizontal ? i : 0) });
+            }
+            if (!this._placementOK(cells)) continue;
+            for (const cell of cells) {
+              const k = this.key(cell.row, cell.col);
+              if (this._isFired(cell.row, cell.col)) continue; // can't shoot there anyway
+              scores.set(k, (scores.get(k) || 0) + 1);
+            }
+          }
+        }
+      }
+    }
+
+    let best = null;
+    let bestScore = 0;
+    const ties = [];
+    for (const [k, s] of scores) {
+      if (s > bestScore) { bestScore = s; ties.length = 0; ties.push(k); }
+      else if (s === bestScore) ties.push(k);
+    }
+    if (ties.length) {
+      const [r, c] = ties[Math.floor(this.rng() * ties.length)].split(',').map(Number);
+      return { row: r, col: c };
+    }
+    // Fallback: any unfired cell (shouldn't happen, but never stall).
+    return super.nextShot();
   }
 }

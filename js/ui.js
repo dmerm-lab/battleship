@@ -1,4 +1,4 @@
-import { BOARD_SIZE, FLEET, Board, BattleshipAI } from './logic.js';
+import { BOARD_SIZE, FLEET, Board, BattleshipAI, RandomAI, ProbabilityAI } from './logic.js';
 import { shipSVG } from './ships.js';
 import { BoardEffects } from './effects.js';
 import { SoundFX } from './sound.js';
@@ -23,15 +23,39 @@ const els = {
   gameOverText: document.getElementById('game-over-text'),
   playAgainBtn: document.getElementById('play-again-btn'),
   soundBtn: document.getElementById('sound-btn'),
+  difficultySelect: document.getElementById('difficulty-select'),
+  gameOverStats: document.getElementById('game-over-stats'),
+};
+
+const DIFFICULTIES = {
+  easy: { label: 'Easy', make: () => new RandomAI() },
+  medium: { label: 'Medium', make: () => new BattleshipAI() },
+  hard: { label: 'Hard', make: () => new ProbabilityAI() },
 };
 
 const sound = new SoundFX();
+
+// Persistent record across games.
+const STATS_KEY = 'battleship-stats-v1';
+function loadStats() {
+  try { return JSON.parse(localStorage.getItem(STATS_KEY)) || { wins: 0, losses: 0, shots: 0, hits: 0 }; }
+  catch { return { wins: 0, losses: 0, shots: 0, hits: 0 }; }
+}
+function saveStats(s) {
+  try { localStorage.setItem(STATS_KEY, JSON.stringify(s)); } catch { /* private mode */ }
+}
+
+function makeAI() {
+  const diff = els.difficultySelect.value;
+  return (DIFFICULTIES[diff] || DIFFICULTIES.medium).make();
+}
 
 // Game state
 let phase = 'placement'; // 'placement' | 'player' | 'ai' | 'over'
 let playerBoard = new Board();
 let enemyBoard = new Board();
-let ai = new BattleshipAI();
+let ai = makeAI();
+let stats = { pShots: 0, pHits: 0, eShots: 0, eHits: 0 };
 let fleetQueue = [...FLEET]; // ships still to place, in order
 let horizontal = true;
 let aiTimer = null;
@@ -41,11 +65,15 @@ let aiTimer = null;
 function buildBoard(el, isPlayer) {
   el.innerHTML = '';
   el.classList.add('board');
+  el.setAttribute('role', 'grid');
+  el.setAttribute('aria-label', isPlayer ? 'Your fleet board' : 'Enemy waters board');
   if (isPlayer) el.classList.add('player');
   for (let r = 0; r < BOARD_SIZE; r++) {
     for (let c = 0; c < BOARD_SIZE; c++) {
       const cell = document.createElement('div');
       cell.className = 'cell';
+      cell.setAttribute('role', 'gridcell');
+      cell.setAttribute('aria-label', `row ${r + 1}, column ${c + 1}`);
       cell.dataset.row = r;
       cell.dataset.col = c;
       el.appendChild(cell);
@@ -82,13 +110,18 @@ function renderBoardCells(boardEl, board) {
     for (let c = 0; c < BOARD_SIZE; c++) {
       const el = cellEl(boardEl, r, c);
       el.className = 'cell';
-      if (!board.hasFired(r, c)) continue;
-      const ship = board.shipAt(r, c);
-      if (ship && ship.isHit(r, c)) {
-        el.classList.add(ship.isSunk ? 'sunk' : 'hit');
-      } else {
-        el.classList.add('miss');
+      let state = '';
+      if (board.hasFired(r, c)) {
+        const ship = board.shipAt(r, c);
+        if (ship && ship.isHit(r, c)) {
+          el.classList.add(ship.isSunk ? 'sunk' : 'hit');
+          state = ship.isSunk ? ' — sunk ship' : ' — hit';
+        } else {
+          el.classList.add('miss');
+          state = ' — miss';
+        }
       }
+      el.setAttribute('aria-label', `row ${r + 1}, column ${c + 1}${state}`);
     }
   }
 }
@@ -250,7 +283,8 @@ function startBattle() {
   if (!playerBoard.isFleetComplete()) return;
   enemyBoard = new Board();
   enemyBoard.randomizeFleet();
-  ai = new BattleshipAI();
+  ai = makeAI();
+  stats = { pShots: 0, pHits: 0, eShots: 0, eHits: 0 };
   els.enemyBoard._fx.reset();
   els.battleLog.innerHTML = '';
   els.gameOver.classList.add('hidden');
@@ -282,6 +316,19 @@ function endGame(playerWon) {
   els.gameOverText.textContent = playerWon
     ? 'You destroyed the entire enemy fleet. Well played, Commander.'
     : 'The enemy sank your entire fleet. Better luck next time, Commander.';
+
+  // Persist record and show per-game + career stats.
+  const rec = loadStats();
+  if (playerWon) rec.wins++; else rec.losses++;
+  rec.shots += stats.pShots;
+  rec.hits += stats.pHits;
+  saveStats(rec);
+  const acc = stats.pShots ? Math.round((stats.pHits / stats.pShots) * 100) : 0;
+  const careerAcc = rec.shots ? Math.round((rec.hits / rec.shots) * 100) : 0;
+  const diff = DIFFICULTIES[els.difficultySelect.value] || DIFFICULTIES.medium;
+  els.gameOverStats.textContent =
+    `${diff.label} · ${stats.pShots} shots fired, ${acc}% accuracy · ` +
+    `Record: ${rec.wins}W–${rec.losses}L (${careerAcc}% career accuracy)`;
   els.gameOver.classList.remove('hidden');
 }
 
@@ -292,6 +339,8 @@ function playerFire(row, col) {
   const result = enemyBoard.receiveShot(row, col);
   if (result.result === 'invalid' || result.result === 'repeat') return;
 
+  stats.pShots++;
+  if (result.result === 'hit' || result.result === 'sunk') stats.pHits++;
   describeShot('you', result);
   sound.play(result.result);
   els.enemyBoard._fx.impact(row, col, result.result);
@@ -327,6 +376,8 @@ function aiFire() {
   }
   ai.recordShot(shot.row, shot.col, result.result, result.ship || null);
 
+  stats.eShots++;
+  if (result.result === 'hit' || result.result === 'sunk') stats.eHits++;
   describeShot('enemy', result);
   sound.play(result.result);
   els.playerBoard._fx.impact(shot.row, shot.col, result.result);
@@ -351,7 +402,8 @@ function playAgain() {
   aiTimer = null;
   playerBoard = new Board();
   enemyBoard = new Board();
-  ai = new BattleshipAI();
+  ai = makeAI();
+  stats = { pShots: 0, pHits: 0, eShots: 0, eHits: 0 };
   fleetQueue = [...FLEET];
   horizontal = true;
   els.playerBoard._fx.reset();

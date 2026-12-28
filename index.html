@@ -18,6 +18,12 @@
         <span id="placement-hint" class="hint">Place your fleet: click a cell to drop a ship. Press <kbd>R</kbd> or the Rotate button to change orientation.</span>
       </div>
       <div class="setup-buttons">
+        <label class="diff-label" for="difficulty-select">Difficulty</label>
+        <select id="difficulty-select" class="btn">
+          <option value="easy">Easy</option>
+          <option value="medium" selected>Medium</option>
+          <option value="hard">Hard</option>
+        </select>
         <button id="sound-btn" class="btn btn-ghost">Sound: On</button>
         <button id="rotate-btn" class="btn">Rotate (R)</button>
         <button id="randomize-btn" class="btn">Randomize</button>
@@ -41,14 +47,15 @@
     </main>
 
     <section class="status-bar">
-      <div id="turn-indicator" class="turn-indicator">Deploy your ships to begin.</div>
-      <ul id="battle-log" class="battle-log"></ul>
+      <div id="turn-indicator" class="turn-indicator" aria-live="polite">Deploy your ships to begin.</div>
+      <ul id="battle-log" class="battle-log" aria-live="polite"></ul>
     </section>
 
     <div id="game-over" class="overlay hidden">
       <div class="overlay-card">
         <h2 id="game-over-title">Victory!</h2>
         <p id="game-over-text"></p>
+        <p id="game-over-stats" class="game-over-stats"></p>
         <button id="play-again-btn" class="btn btn-primary">Play Again</button>
       </div>
     </div>

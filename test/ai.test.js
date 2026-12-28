@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Board, BattleshipAI, BOARD_SIZE } from '../js/logic.js';
+import { Board, BattleshipAI, RandomAI, ProbabilityAI, BOARD_SIZE } from '../js/logic.js';
 
 // Deterministic RNG for reproducible tests
 function mulberry32(seed) {
@@ -79,6 +79,67 @@ test('AI extends along the line once direction is known', () => {
   const next = ai.nextShot();
   assert.equal(next.row, 4);
   assert.ok(next.col === 3 || next.col === 6, `expected line extension, got (${next.row},${next.col})`);
+});
+
+test('RandomAI never repeats a shot and eventually exhausts the board', () => {
+  const board = boardWithFleet(11);
+  const ai = new RandomAI(mulberry32(3));
+  const seen = new Set();
+  let guard = 0;
+  while (!board.isFleetDestroyed() && guard < BOARD_SIZE * BOARD_SIZE + 10) {
+    guard++;
+    const shot = ai.nextShot();
+    assert.ok(shot);
+    const k = `${shot.row},${shot.col}`;
+    assert.ok(!seen.has(k));
+    seen.add(k);
+    const result = board.receiveShot(shot.row, shot.col);
+    ai.recordShot(shot.row, shot.col);
+  }
+  assert.equal(board.isFleetDestroyed(), true);
+});
+
+test('ProbabilityAI never repeats a shot across a full game', () => {
+  const board = boardWithFleet(13);
+  const ai = new ProbabilityAI(mulberry32(17));
+  const seen = new Set();
+  let guard = 0;
+  while (!board.isFleetDestroyed() && guard < BOARD_SIZE * BOARD_SIZE + 10) {
+    guard++;
+    const shot = ai.nextShot();
+    assert.ok(shot, 'ProbabilityAI should always have a shot');
+    const k = `${shot.row},${shot.col}`;
+    assert.ok(!seen.has(k), `repeated shot at ${k}`);
+    seen.add(k);
+    const result = board.receiveShot(shot.row, shot.col);
+    assert.notEqual(result.result, 'repeat');
+    ai.recordShot(shot.row, shot.col, result.result, result.ship || null);
+  }
+  assert.equal(board.isFleetDestroyed(), true);
+});
+
+test('ProbabilityAI sinks the fleet in fewer shots than random on average', () => {
+  // Run several seeded games; Hard should beat Easy on average.
+  const runGame = (makeAI, seed) => {
+    const board = boardWithFleet(seed);
+    const ai = makeAI(mulberry32(seed * 7 + 1));
+    let shots = 0;
+    let guard = 0;
+    while (!board.isFleetDestroyed() && guard++ < 200) {
+      const s = ai.nextShot();
+      const res = board.receiveShot(s.row, s.col);
+      ai.recordShot(s.row, s.col, res.result, res.ship || null);
+      shots++;
+    }
+    return shots;
+  };
+  let easyTotal = 0, hardTotal = 0;
+  const GAMES = 8;
+  for (let i = 0; i < GAMES; i++) {
+    easyTotal += runGame((r) => new RandomAI(r), 100 + i);
+    hardTotal += runGame((r) => new ProbabilityAI(r), 100 + i);
+  }
+  assert.ok(hardTotal < easyTotal, `hard (${hardTotal}) should beat easy (${easyTotal})`);
 });
 
 test('AI nextShot returns null when board is exhausted', () => {

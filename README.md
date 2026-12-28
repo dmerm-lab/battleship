@@ -13,10 +13,16 @@ A polished browser Battleship game against an AI opponent. Plain HTML/CSS/JavaSc
    - Ships can't overlap, leave the board, or be diagonal.
 2. Press **Start Battle**.
 3. **Your turn** — click a cell in *Enemy Waters* to fire. Hits do **not** grant an extra turn.
-4. The **AI** fires back after a short delay using a hunt/target strategy:
-   it sweeps a checkerboard pattern while hunting, then targets cells adjacent
-   to your hits and follows the line once it knows the direction.
+4. The **AI** fires back after a short delay. Three difficulty levels:
+   - **Easy** — random shots
+   - **Medium** — hunt/target: checkerboard sweep while hunting, adjacent
+     probing after a hit, line-following once the direction is known
+   - **Hard** — same targeting, but the hunt phase uses a probability-density
+     map scoring every cell by how many legal fleet placements could cover it
 5. First fleet fully sunk loses. **Play Again** resets everything.
+
+The game tracks per-game stats (shots, accuracy) and a persistent career
+record (W–L, accuracy) in `localStorage`, shown on the game-over screen.
 
 Sound effects (splash / explosion / sinking blast) are synthesized with the
 Web Audio API — no audio files. Toggle with the **Sound** button.
@@ -47,8 +53,11 @@ npm test        # or: node --test
 ```
 
 Tests cover: ship placement validation, hit/miss/sunk detection, win
-detection, random fleet generation, and the AI's never-repeat / targeting
-behavior.
+detection, random fleet generation, and all three AI opponents
+(never-repeat shots, targeting behavior, Hard beating Easy on average).
+
+CI runs the same suite on every push via GitHub Actions
+(`.github/workflows/test.yml`).
 
 ## Project structure
 
