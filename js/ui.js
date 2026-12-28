@@ -1,6 +1,7 @@
 import { BOARD_SIZE, FLEET, Board, BattleshipAI } from './logic.js';
 import { shipSVG } from './ships.js';
 import { BoardEffects } from './effects.js';
+import { SoundFX } from './sound.js';
 
 const AI_DELAY_MS = 500;
 
@@ -21,7 +22,10 @@ const els = {
   gameOverTitle: document.getElementById('game-over-title'),
   gameOverText: document.getElementById('game-over-text'),
   playAgainBtn: document.getElementById('play-again-btn'),
+  soundBtn: document.getElementById('sound-btn'),
 };
+
+const sound = new SoundFX();
 
 // Game state
 let phase = 'placement'; // 'placement' | 'player' | 'ai' | 'over'
@@ -289,6 +293,7 @@ function playerFire(row, col) {
   if (result.result === 'invalid' || result.result === 'repeat') return;
 
   describeShot('you', result);
+  sound.play(result.result);
   els.enemyBoard._fx.impact(row, col, result.result);
   renderEnemyBoard();
   renderShips();
@@ -323,6 +328,7 @@ function aiFire() {
   ai.recordShot(shot.row, shot.col, result.result, result.ship || null);
 
   describeShot('enemy', result);
+  sound.play(result.result);
   els.playerBoard._fx.impact(shot.row, shot.col, result.result);
   renderPlayerBoard();
   renderShips();
@@ -398,6 +404,15 @@ els.resetPlacementBtn.addEventListener('click', () => {
 els.startBtn.addEventListener('click', startBattle);
 
 els.playAgainBtn.addEventListener('click', playAgain);
+
+els.soundBtn.addEventListener('click', () => {
+  sound.setEnabled(!sound.enabled);
+  els.soundBtn.textContent = sound.enabled ? 'Sound: On' : 'Sound: Off';
+});
+
+// Browsers require a user gesture before audio can start.
+document.addEventListener('pointerdown', () => sound.unlock(), { once: true });
+document.addEventListener('keydown', () => sound.unlock(), { once: true });
 
 document.addEventListener('keydown', (e) => {
   if (e.key === 'r' || e.key === 'R') {

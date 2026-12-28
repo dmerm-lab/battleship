@@ -18,6 +18,9 @@ A polished browser Battleship game against an AI opponent. Plain HTML/CSS/JavaSc
    to your hits and follows the line once it knows the direction.
 5. First fleet fully sunk loses. **Play Again** resets everything.
 
+Sound effects (splash / explosion / sinking blast) are synthesized with the
+Web Audio API — no audio files. Toggle with the **Sound** button.
+
 ## Run locally
 
 Any static file server works. No build required.
